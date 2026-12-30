@@ -34,7 +34,8 @@ class HomeViewModel @Inject constructor(
     private val songDao: com.pulse.music.data.local.SongDao,
     private val musicPlayerManager: MusicPlayerManager,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
-    private val authRepository: com.pulse.music.data.repository.AuthRepository
+    private val authRepository: com.pulse.music.data.repository.AuthRepository,
+    private val likedSongsRepository: com.pulse.music.data.repository.LikedSongsRepository
 ) : ViewModel() {
 
     fun playSong(song: Song, contextSongs: List<Song>) {
@@ -153,11 +154,15 @@ class HomeViewModel @Inject constructor(
                             }
                         }
 
-                        val recDeferreds = merged.take(3).map { s ->
-                            async { repository.getRecommendations(s.artist, s.title) }
-                        }
                         val trending = trendingDeferred.await().getOrNull() ?: emptyList()
-                        val recs = recDeferreds.flatMap { it.await().getOrNull() ?: emptyList() }
+                        // "Picked for you": what YouTube Music would play after your songs
+                        val seeds = merged.ifEmpty { likedSongsRepository.likedSongs.first() }.ifEmpty { trending }
+                        val recs = com.pulse.music.video.Discover.suggestions(seeds) { q ->
+                            repository.searchOnline(q).getOrNull()?.songs.orEmpty()
+                        }.ifEmpty {
+                            merged.take(3).map { s -> async { repository.getRecommendations(s.artist, s.title) } }
+                                .flatMap { it.await().getOrNull() ?: emptyList() }
+                        }
 
                         // brand-new user with no history: fill the page from a few popular searches
                         val extra = if (merged.isEmpty()) {

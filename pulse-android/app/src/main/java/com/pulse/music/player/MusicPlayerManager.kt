@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -153,8 +154,12 @@ class MusicPlayerManager @Inject constructor(
         return ExoPlayer.Builder(context, renderersFactory)
             .setAudioAttributes(audioAttributes, false) // Manage audio focus manually to prevent ExoPlayers from pausing each other
             .setHandleAudioBecomingNoisy(true)
-            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context).setDataSourceFactory(sharedDataSourceFactory))
+            .setMediaSourceFactory(com.pulse.music.video.VideoAwareSourceFactory(context,
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context).setDataSourceFactory(sharedDataSourceFactory)))
             .build().also { exo ->
+            // videos play in 1080p, never above it
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(1920, 1080).setForceHighestSupportedBitrate(true).build()
             exo.addListener(createPlayerListener(exo))
         }
     }
@@ -218,6 +223,10 @@ class MusicPlayerManager @Inject constructor(
                     crossfadeManager.crossfadeSecs = savedCrossfadeSecs
                 }
                 gaplessEnabled = prefs[gaplessKey] ?: false
+                // Data saver: no streamed video (saved videos cost nothing)
+                if (prefs[booleanPreferencesKey("high_quality")] == false) {
+                    _videoSongs.value = _videoSongs.value.filterValues { it.localConfiguration?.uri?.scheme == "file" }
+                }
                 player1.skipSilenceEnabled = false
                 player2.skipSilenceEnabled = false
                 // Turning crossfade on while a song is already playing used to do nothing until the NEXT
@@ -231,6 +240,8 @@ class MusicPlayerManager @Inject constructor(
             com.pulse.music.ui.jam.JamSessionManager.isConnected.collect { inJam ->
                 if (inJam) {
                     crossfadeManager.crossfadeSecs = 0
+                    // a video's timeline differs from the song's, which would break Jam sync
+                    _videoSongs.value.keys.toList().forEach { dropVideo(it) }
                 } else {
                     crossfadeManager.crossfadeSecs = savedCrossfadeSecs
                 }
@@ -393,6 +404,7 @@ class MusicPlayerManager @Inject constructor(
                                             val nextSong = _queue.value[nextIdx]
                                             _currentSong.value = nextSong
                                             updateArtworkData(nextSong, nextIdx, nextPlayer)
+                                            prepareVideos()
                                             if (!nextSong.id.startsWith("local_")) {
                                                 saveRecentPlay(nextSong)
                                             }
@@ -463,6 +475,8 @@ class MusicPlayerManager @Inject constructor(
     }
 
     private suspend fun resolveSongSource(song: Song): String {
+        // Downloaded songs need no lookup (buildMediaItem plays the file).
+        if (com.pulse.music.video.Downloads.songFile(context, song.id) != null) return song.source
         if (song.id.startsWith("local_") || song.source.contains("saavncdn.com") || song.source.endsWith(".mp3") || song.source.endsWith(".mp4") || song.source.endsWith(".m4a")) {
             return song.source
         }
@@ -650,6 +664,15 @@ class MusicPlayerManager @Inject constructor(
             super.onPlayerError(error)
             android.util.Log.e("MusicPlayerManager", "Playback error: ${error.errorCodeName}", error)
 
+            // A video that fails falls back to the plain song.
+            val failed = _currentSong.value?.id
+            if (failed != null && failed in _videoSongs.value) {
+                noVideo.add(failed)
+                dropVideo(failed)
+                targetPlayer.prepare()
+                return
+            }
+
             // An error just after the user moved the seek bar means the download at the new spot failed
             // (slow or flaky mobile data). Retry THIS song where it was a few times. It used to fail over to
             // the next song, which then failed the same way, so several songs went by at once.
@@ -729,7 +752,7 @@ class MusicPlayerManager @Inject constructor(
             _duration.value = if (newDuration != androidx.media3.common.C.TIME_UNSET && newDuration > 0) newDuration else 0L
             if (isCrossfading) return // Ignore transitions during crossfade, we already swapped active player
 
-            if (_sleepTimerMode.value == SleepTimerMode.END_OF_TRACK) {
+            if (_sleepTimerMode.value == SleepTimerMode.END_OF_TRACK && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                 player.pause()
                 _sleepTimerMode.value = SleepTimerMode.OFF
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -762,40 +785,10 @@ class MusicPlayerManager @Inject constructor(
                     alternatePlayer.prepare()
                     alternatePlayer.pause()
                 }
+                prepareVideos()
 
-                // Top the queue up with recommendations only when it is about to run out
-                // (it used to fetch on every single track), and only if Repeat is OFF.
-                val songsLeft = _queue.value.size - idx - 1
-                if (songsLeft <= 2 && _repeatMode.value == RepeatMode.OFF && !current.id.startsWith("local_") && !com.pulse.music.ui.jam.JamSessionManager.isConnected.value) {
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            val recs = onlineRepo.getRecommendations(current.artist, current.title).getOrNull()
-                            if (!recs.isNullOrEmpty()) {
-                                // Filter out songs already in the queue and take up to 5
-                                val existingTitles = _queue.value.map { it.title.trim().lowercase() + it.artist.trim().lowercase() }.toSet()
-                                val newSongs = recs.filter { it.title.trim().lowercase() + it.artist.trim().lowercase() !in existingTitles }
-                                    .distinctBy { it.title.trim().lowercase() + it.artist.trim().lowercase() }
-                                    .take(5)
-                                
-                                if (newSongs.isNotEmpty()) {
-                                    withContext(Dispatchers.Main) {
-                                        val q = _queue.value.toMutableList()
-                                        q.addAll(newSongs)
-                                        _queue.value = q
-                                        
-                                        // Add to ExoPlayer
-                                        for (song in newSongs) {
-                                            player.addMediaItem(buildMediaItem(song))
-                                        }
-                                        preBufferAlternatePlayer()
-                                    }
-                                }
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-                }
+                // keep suggestions coming well before the queue runs out
+                if (_queue.value.size - idx - 1 <= 10) extendQueue()
             }
         }
 
@@ -836,11 +829,13 @@ class MusicPlayerManager @Inject constructor(
         playSongJob?.cancel()
         lastNavDirection = 1
         _isBuffering.value = true // shows the spinner while the stream address is looked up
+        usedSeeds.clear()
         playSongJob = scope.launch {
             _queue.value = allSongs
             val idx = allSongs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
             _currentIndex.value = idx
             
+            loadVideo(song)
             val resolvedSource = resolveSongSource(song)
             if (!isActive) return@launch
             val resolvedSong = song.copy(source = resolvedSource)
@@ -881,6 +876,7 @@ class MusicPlayerManager @Inject constructor(
                 return@launch
             }
             
+            loadVideo(song)
             val resolvedSource = resolveSongSource(song)
             if (!isActive) return@launch
             val resolvedSong = song.copy(source = resolvedSource)
@@ -999,6 +995,13 @@ class MusicPlayerManager @Inject constructor(
             .setArtworkUri(if (song.albumArt != null) android.net.Uri.parse(song.albumArt) else null)
             .build()
             
+        _videoSongs.value[song.id]?.let {
+            return it.buildUpon().setMediaId(song.id).setMediaMetadata(metadata).build()
+        }
+        com.pulse.music.video.Downloads.songFile(context, song.id)?.let {
+            return MediaItem.Builder().setMediaId(song.id).setUri(android.net.Uri.fromFile(it)).setMediaMetadata(metadata).build()
+        }
+
         val uriStr = if (!song.id.startsWith("local_") && !song.source.contains("saavncdn.com") && !song.source.contains("youtube") && !song.source.endsWith(".mp3") && !song.source.endsWith(".m4a")) {
             "pulse://resolve/${song.id}?title=${java.net.URLEncoder.encode(song.title, "UTF-8")}&artist=${java.net.URLEncoder.encode(song.artist, "UTF-8")}"
         } else {
@@ -1010,6 +1013,149 @@ class MusicPlayerManager @Inject constructor(
             .setUri(android.net.Uri.parse(uriStr))
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    // ── Music videos and downloads ───────────────────────────────────────
+
+    /** Songs playing as their video, by song id. */
+    private val _videoSongs = MutableStateFlow<Map<String, MediaItem>>(emptyMap())
+    val videoSongs: StateFlow<Map<String, MediaItem>> = _videoSongs.asStateFlow()
+    private val noVideo = mutableSetOf<String>()
+    private val playerPrefs = context.getSharedPreferences("pm_player", android.content.Context.MODE_PRIVATE)
+    private val _audioOnly = MutableStateFlow(playerPrefs.getBoolean("audio_only", false))
+    val audioOnly: StateFlow<Boolean> = _audioOnly.asStateFlow()
+
+    /** The Audio / Video switch. Keeps the place in the song. */
+    fun chooseVideo(video: Boolean) {
+        _audioOnly.value = !video
+        playerPrefs.edit().putBoolean("audio_only", !video).apply()
+        if (!video) {
+            _videoSongs.value.keys.toList().forEach { dropVideo(it) }
+            preBufferAlternatePlayer()
+            return
+        }
+        val song = _currentSong.value ?: return
+        scope.launch {
+            noVideo.remove(song.id)
+            loadVideo(song)
+            if (song.id in _videoSongs.value) rebuildItems(song.id)
+            else android.widget.Toast.makeText(context, if (wantHighQuality()) "No video for this song" else "Turn on High quality to watch videos", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ── Endless queue ────────────────────────────────────────────────────
+
+    private var extending = false
+    private val usedSeeds = mutableSetOf<String>()
+
+    /** Adds songs YouTube Music would play after the last queued one. */
+    fun extendQueue() {
+        val current = _currentSong.value ?: return
+        if (extending || _repeatMode.value != RepeatMode.OFF || current.id.startsWith("local_") || com.pulse.music.ui.jam.JamSessionManager.isConnected.value) return
+        val seed = _queue.value.lastOrNull { !it.id.startsWith("local_") && it.id !in usedSeeds } ?: return
+        extending = true
+        usedSeeds.add(seed.id)
+        scope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    com.pulse.music.video.Discover.suggestions(listOf(seed)) { onlineRepo.searchOnline(it).getOrNull()?.songs.orEmpty() }
+                        .ifEmpty { onlineRepo.getRecommendations(seed.artist, seed.title).getOrNull().orEmpty() }
+                }
+                val have = _queue.value
+                val fresh = found.distinctBy { it.id }.filter { s ->
+                    have.none { it.id == s.id || com.pulse.music.video.sameSong(it.title, it.artist, s.title, s.artist) }
+                }
+                if (fresh.isNotEmpty() && have.isNotEmpty()) {
+                    _queue.value = have + fresh
+                    player.addMediaItems(fresh.map { buildMediaItem(it) })
+                    preBufferAlternatePlayer()
+                }
+            } finally {
+                extending = false
+            }
+        }
+    }
+    private var videoJob: Job? = null
+
+    private suspend fun findVideoItem(song: Song): MediaItem? {
+        if (_audioOnly.value || com.pulse.music.ui.jam.JamSessionManager.isConnected.value || song.id.startsWith("local_") || song.id in noVideo) return null
+        com.pulse.music.video.Downloads.videoItem(context, song.id)?.let { return it }
+        // saved as audio only: play that
+        if (com.pulse.music.video.Downloads.songFile(context, song.id) != null) return null
+        if (!wantHighQuality()) return null
+        val lookup = scope.async(Dispatchers.IO) {
+            runCatching {
+                val id = com.pulse.music.video.YouTubeVideo.find(song) ?: return@runCatching null
+                MediaItem.Builder()
+                    .setUri(com.pulse.music.video.YouTubeVideo.streams(id).getString("hlsManifestUrl"))
+                    .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    .setTag(com.pulse.music.video.VideoTag())
+                    .build()
+            }.getOrNull()
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(6000) { lookup.await() } // too slow: play the song
+    }
+
+    private suspend fun loadVideo(song: Song) {
+        val item = findVideoItem(song) ?: return
+        _videoSongs.value = _videoSongs.value + (song.id to item)
+    }
+
+    /** Looks up the video of the current and next song and swaps it into the queue. */
+    private fun prepareVideos() {
+        videoJob?.cancel()
+        videoJob = scope.launch {
+            val target = player
+            for (offset in 0..1) {
+                val idx = target.currentMediaItemIndex + offset
+                val song = _queue.value.getOrNull(idx) ?: continue
+                if (song.id in _videoSongs.value) continue
+                val item = findVideoItem(song) ?: continue
+                if (target !== player || idx >= target.mediaItemCount || target.getMediaItemAt(idx).mediaId != song.id) return@launch
+                val current = idx == target.currentMediaItemIndex
+                // don't restart a song that is already well underway
+                if (current && target.currentPosition > 10_000) continue
+                _videoSongs.value = _videoSongs.value + (song.id to item)
+                target.replaceMediaItem(idx, buildMediaItem(song))
+                if (current) target.seekTo(idx, 0) else if (!isCrossfading) preBufferAlternatePlayer()
+            }
+        }
+    }
+
+    /** Puts the plain song back wherever this id is queued. */
+    private fun dropVideo(songId: String) {
+        _videoSongs.value = _videoSongs.value - songId
+        rebuildItems(songId)
+    }
+
+    private fun rebuildItems(songId: String) {
+        val song = _queue.value.firstOrNull { it.id == songId } ?: return
+        for (i in 0 until player.mediaItemCount) {
+            if (player.getMediaItemAt(i).mediaId != songId) continue
+            val position = player.currentPosition
+            val current = i == player.currentMediaItemIndex
+            player.replaceMediaItem(i, buildMediaItem(song))
+            if (current) player.seekTo(i, position)
+        }
+    }
+
+    /** With High quality off there is no video to offer. */
+    suspend fun videoDownloadAllowed(): Boolean = wantHighQuality()
+
+    fun download(song: Song, withVideo: Boolean) {
+        scope.launch {
+            android.widget.Toast.makeText(context, "Downloading. Keep the app open.", android.widget.Toast.LENGTH_SHORT).show()
+            com.pulse.music.video.Downloads.add(context, song, withVideo, { resolveSongSource(song.copy(source = "online")) }) {
+                if (!withVideo) _videoSongs.value = _videoSongs.value - song.id // next play is the saved audio
+                android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun removeDownload(song: Song) {
+        com.pulse.music.video.Downloads.remove(context, song.id)
+        dropVideo(song.id)
+        preBufferAlternatePlayer()
     }
 
     private fun abortCrossfade() {

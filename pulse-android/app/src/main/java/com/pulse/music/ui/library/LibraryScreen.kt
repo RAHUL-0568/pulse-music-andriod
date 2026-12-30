@@ -53,7 +53,7 @@ fun LibraryScreen(
     onNavigateToPlaylist: (Int) -> Unit = {},
     onNavigateToArtist: (String) -> Unit = {}
 ) {
-    val filters = listOf("Playlists", "Albums", "Artists", "Local")
+    val filters = listOf("Playlists", "Albums", "Artists", "Downloads", "Local")
     var selectedFilter by remember { mutableStateOf("") }
 
     val localSongs by viewModel.localSongs.collectAsState()
@@ -64,6 +64,9 @@ fun LibraryScreen(
 
     var isGridView by remember { mutableStateOf(false) }
     var sortOption by remember { mutableStateOf("Recents") }
+    val downloadContext = androidx.compose.ui.platform.LocalContext.current
+    val downloadChanges by com.pulse.music.video.Downloads.changes.collectAsState()
+    val downloads = remember(downloadChanges) { com.pulse.music.video.Downloads.list(downloadContext) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
@@ -400,6 +403,23 @@ fun LibraryScreen(
                     }
                 }
                 
+                if (selectedFilter == "Downloads") {
+                    items(downloads) { song ->
+                        LibraryItem(
+                            isGridView = isGridView,
+                            title = song.title,
+                            subtitle = "Song • ${song.artist}",
+                            onClick = {
+                                viewModel.playSong(song, downloads)
+                                onNavigateToNowPlaying()
+                            },
+                            imageContent = {
+                                AsyncImage(model = song.albumArt, contentDescription = song.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            }
+                        )
+                    }
+                }
+
                 // Downloaded / Local
                 if (selectedFilter == "Local") {
                     items(filteredLocalSongs) { song ->

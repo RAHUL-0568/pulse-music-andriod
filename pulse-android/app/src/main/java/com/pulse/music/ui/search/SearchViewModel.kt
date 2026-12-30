@@ -59,7 +59,7 @@ class SearchViewModel @Inject constructor(
         fetchRecentSearches()
         viewModelScope.launch {
             _uiState.map { it.query }
-                .debounce(400)
+                .debounce(300)
                 .distinctUntilChanged()
                 .collectLatest { query ->
                     performSearch(query)
@@ -229,11 +229,20 @@ class SearchViewModel @Inject constructor(
                         _uiState.update { it.copy(songs = SearchSectionState(data = localSongs, isLoading = true)) }
                     }
 
-                    val res = onlineRepo.searchOnline(query)
+                    var res = onlineRepo.searchOnline(query)
+                    // Nothing at all usually means a typo: try the usual spelling.
+                    var searched = query
+                    val first = res.getOrNull()
+                    if (first != null && first.songs.isEmpty() && first.artists.isEmpty()) {
+                        com.pulse.music.video.Discover.spelling(query)?.let {
+                            searched = it
+                            res = onlineRepo.searchOnline(it)
+                        }
+                    }
                     res.onSuccess { response ->
                         var combinedSongs = SearchRanker.rank(
                             (response.songs + localSongs).distinctBy { "${it.title.lowercase()}_${it.artist.lowercase()}" },
-                            query
+                            searched
                         )
                         if (response.songs.isNotEmpty()) {
                             songDao.insertSongs(response.songs.map { SongEntity(it.id, it.title, it.artist, it.album, it.albumArt, it.source) })

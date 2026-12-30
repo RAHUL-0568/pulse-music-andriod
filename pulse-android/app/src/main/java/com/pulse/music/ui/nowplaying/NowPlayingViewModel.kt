@@ -30,6 +30,14 @@ class NowPlayingViewModel @Inject constructor(
     val playlists = playlistRepository.getAllPlaylists().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val currentSong: StateFlow<Song?> = musicPlayerManager.currentSong
+    val videoSongs = musicPlayerManager.videoSongs
+    val audioOnly = musicPlayerManager.audioOnly
+    fun chooseVideo(video: Boolean) = musicPlayerManager.chooseVideo(video)
+    fun extendQueue() = musicPlayerManager.extendQueue()
+    val activePlayer = musicPlayerManager.activePlayerFlow
+    fun download(song: Song, withVideo: Boolean) = musicPlayerManager.download(song, withVideo)
+    suspend fun videoDownloadAllowed() = musicPlayerManager.videoDownloadAllowed()
+    fun removeDownload(song: Song) = musicPlayerManager.removeDownload(song)
     val isPlaying: StateFlow<Boolean> = musicPlayerManager.isPlaying
     val isBuffering: StateFlow<Boolean> = musicPlayerManager.isBuffering
     val currentPosition: StateFlow<Long> = musicPlayerManager.currentPosition
