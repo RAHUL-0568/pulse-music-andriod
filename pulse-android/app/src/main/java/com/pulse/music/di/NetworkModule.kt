@@ -129,6 +129,7 @@ object NetworkModule {
         // (Login attempts show the server message on the login screen themselves.)
         val accountGuardInterceptor = Interceptor { chain ->
             val response = chain.proceed(chain.request())
+            if (response.code == 426) com.pulse.music.data.network.AccountEvents.updateRequired.value = true
             if (!chain.request().url.encodedPath.contains("/auth/")) {
                 if (response.header("X-Account-Blocked") != null) {
                     com.pulse.music.data.network.AccountEvents.report(

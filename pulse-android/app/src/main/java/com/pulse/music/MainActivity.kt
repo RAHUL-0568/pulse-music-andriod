@@ -164,6 +164,45 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Force update: a dialog that cannot be dismissed until the app is new enough.
+                val updateRequired by com.pulse.music.data.network.AccountEvents.updateRequired.collectAsState()
+                if (updateRequired) {
+                    val downloading by com.pulse.music.update.UpdateManager.isDownloading.collectAsState()
+                    val downloadStatus by com.pulse.music.update.UpdateManager.downloadStatusText.collectAsState()
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        musicPlayerManager.stopAndClear()
+                        com.pulse.music.update.UpdateManager.check(com.pulse.music.BuildConfig.VERSION_NAME)
+                    }
+                    AlertDialog(
+                        onDismissRequest = {},
+                        containerColor = Color(0xFF141414),
+                        title = { Text("Update required", color = Color.White, fontWeight = FontWeight.Bold) },
+                        text = {
+                            Text(
+                                if (downloading) downloadStatus else "This version no longer works. Update Pulse Music to keep listening.",
+                                color = Color(0xFF9A9A9A)
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(enabled = !downloading, onClick = {
+                                val update = updateAvailable
+                                val manager = com.pulse.music.update.UpdateManager
+                                when {
+                                    update == null -> scope.launch { manager.check(com.pulse.music.BuildConfig.VERSION_NAME) }
+                                    !manager.canInstall(this@MainActivity) -> manager.openInstallSettings(this@MainActivity)
+                                    else -> manager.downloadAndInstallUpdate(this@MainActivity, update.downloadUrl)
+                                }
+                            }) { Text(if (updateAvailable == null) "Check again" else "Update now", color = PulseRed, fontWeight = FontWeight.SemiBold) }
+                        },
+                        dismissButton = {
+                            // Lets the app recover if the limit was lowered; an old version is asked again on its next request.
+                            TextButton(enabled = !downloading, onClick = {
+                                com.pulse.music.data.network.AccountEvents.updateRequired.value = false
+                            }) { Text("Retry", color = Color.White) }
+                        }
+                    )
+                }
+
                 // Tapping the "Update available" notification opens Profile
                 androidx.compose.runtime.LaunchedEffect(openProfileRequest.value) {
                     if (openProfileRequest.value) {
