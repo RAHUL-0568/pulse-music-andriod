@@ -179,8 +179,10 @@ class NowPlayingViewModel @Inject constructor(
                 }
             }
         }
+        _rawRecommendations.value = emptyList() // never the previous song's
         recsJob = viewModelScope.launch {
-            repository.getRecommendations(artist, title).collect { list ->
+            currentSong.value?.let { song ->
+                val list = musicPlayerManager.similarSongs(song)
                 val filteredList = list.filter { it.title != title || it.artist != artist }
                 val uniqueList = filteredList.distinctBy { it.title.trim().lowercase() + it.artist.trim().lowercase() }
                 _rawRecommendations.value = uniqueList

@@ -1,6 +1,5 @@
 package com.pulse.music.ui.nowplaying
 
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.ui.zIndex
@@ -82,19 +81,9 @@ fun NowPlayingScreen(
     val lyricLine by viewModel.highlightedLine.collectAsState()
     val videoNow by viewModel.videoSongs.collectAsState()
     val isVideoNow = currentSong?.id in videoNow
-    // How far the video runs behind the song. null: not known until the user taps the line being sung.
-    val offsets = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("lyric_offsets", android.content.Context.MODE_PRIVATE)
-    var tapped by remember(currentSong?.id) {
-        val id = currentSong?.id
-        mutableStateOf(if (id != null && offsets.contains(id)) offsets.getLong(id, 0L) else null)
-    }
-    val songLength = currentSong?.durationMs ?: 0L
-    // a video as long as the song has the same timing
-    val videoOffset = tapped ?: if (songLength > 0 && kotlin.math.abs(duration - songLength) <= 3000) 0L else null
-    val synced = lyricsState as? LyricsState.Synced
-    val highlightedIndex = if (!isVideoNow) lyricLine
-        else if (videoOffset == null || synced == null) -1
-        else synced.lines.indexOfLast { it.timeMs <= currentPosition - videoOffset }
+    val highlightedIndex = lyricLine // a video plays with the song's own sound, so the timing is the same
+    val activePlayer by viewModel.activePlayer.collectAsState()
+    val scrollState = rememberScrollState()
     val playlists by viewModel.playlists.collectAsState()
     val isJamConnected by com.pulse.music.ui.jam.JamSessionManager.isConnected.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -134,6 +123,16 @@ fun NowPlayingScreen(
                 )
             }
     ) {
+        // a music video fills the whole phone, behind everything else
+        if (isVideoNow) {
+            com.pulse.music.video.VideoBox(player = activePlayer, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().drawWithContent {
+                // shade the buttons' areas, and everything once you scroll to the lyrics
+                drawRect(Brush.verticalGradient(0f to Color(0x99000000), 0.18f to Color.Transparent,
+                    0.55f to Color.Transparent, 0.8f to Color(0xCC000000), 1f to Color(0xF2000000)))
+                drawRect(Color.Black.copy(alpha = (scrollState.value / 800f).coerceIn(0f, 0.75f)))
+            })
+        }
         // Notification Card layer
         Box(
             modifier = Modifier
@@ -141,7 +140,7 @@ fun NowPlayingScreen(
                 .padding(top = 24.dp)
         ) {
             // Dynamic Blurred Image Background with Crossfade
-            androidx.compose.animation.Crossfade(
+            if (!isVideoNow) androidx.compose.animation.Crossfade(
                 targetState = currentSong?.albumArt, 
                 animationSpec = androidx.compose.animation.core.tween(800),
                 label = "now_playing_crossfade"
@@ -170,8 +169,6 @@ fun NowPlayingScreen(
                     error = androidx.compose.ui.graphics.vector.rememberVectorPainter(androidx.compose.material.icons.Icons.Default.MusicNote)
                 )
             }
-        
-        val scrollState = rememberScrollState()
         
         val nestedScrollConnection = remember {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
@@ -392,14 +389,8 @@ fun NowPlayingScreen(
         ) {
             when (val state = lyricsState) {
                 is LyricsState.Loading -> Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.7f).background(Color(0xFF0F0F0F),RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = PulseRed) }
-                is LyricsState.Synced -> LyricsPanel(lyrics = state.lines, highlightedIndex = highlightedIndex, onClose = { showLyrics = false }, hint = if (isVideoNow && videoOffset == null) "Press and hold the line you hear to sync the lyrics" else null, onSeek = { ms: Long ->
-                    viewModel.seekTo((ms + if (isVideoNow) videoOffset ?: 0L else 0L).coerceAtLeast(0L))
-                }, onHold = { ms: Long ->
-                    if (isVideoNow) currentSong?.id?.let { id ->
-                        // during a video, holding a line says "this line is being sung now"
-                        tapped = currentPosition - ms
-                        offsets.edit().putLong(id, currentPosition - ms).apply()
-                    }
+                is LyricsState.Synced -> LyricsPanel(lyrics = state.lines, highlightedIndex = highlightedIndex, onClose = { showLyrics = false }, onSeek = { ms: Long ->
+                    viewModel.seekTo(ms)
                 })
                 is LyricsState.Plain -> LyricsPanel(lyrics = state.text.split("\n").map { LyricLine(0L, it) }, highlightedIndex = -1, onClose = { showLyrics = false }, onSeek = null)
                 is LyricsState.Unavailable -> Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.7f).background(Color(0xFF0F0F0F), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).padding(24.dp), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Lyrics not available", color = Color(0xFF9A9A9A)); Spacer(modifier = Modifier.height(16.dp)); Button(onClick = { showLyrics = false }, colors = ButtonDefaults.buttonColors(containerColor = PulseRed, contentColor = Color.White)) { Text("Close", fontWeight = FontWeight.Bold) } } }
@@ -482,16 +473,12 @@ fun MainPlayerContent(
         ) {
             // ARTWORK: takes whatever height is left and is never bigger than that, so it can't cover the buttons
             val videoSongs by viewModel.videoSongs.collectAsState()
-            val activePlayer by viewModel.activePlayer.collectAsState()
             val isVideo = currentSong?.id in videoSongs
             BoxWithConstraints(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-            if (isVideo) com.pulse.music.video.VideoBox(
-                player = activePlayer,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
-            ) else {
+            if (!isVideo) { // a video is behind the whole screen instead
             val side = if (maxWidth < maxHeight) maxWidth else maxHeight
             // Apple Music-style: artwork "breathes" down a little when paused
             val artScale by androidx.compose.animation.core.animateFloatAsState(
@@ -704,11 +691,14 @@ fun MainPlayerContent(
             }
         }
 
-        Box(
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 4.dp)
+                .padding(bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(Icons.Default.Favorite, contentDescription = "Love", tint = PulseRed, modifier = Modifier.size(12.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = "Made by Rahul",
                 color = Color(0x66FFFFFF),
@@ -1176,9 +1166,8 @@ fun QueuePanel(
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun LyricsPanel(lyrics: List<LyricLine>, highlightedIndex: Int, onClose: () -> Unit, onSeek: ((Long) -> Unit)? = null, hint: String? = null, onHold: ((Long) -> Unit)? = null) {
+fun LyricsPanel(lyrics: List<LyricLine>, highlightedIndex: Int, onClose: () -> Unit, onSeek: ((Long) -> Unit)? = null) {
     val listState = rememberLazyListState()
 
     LaunchedEffect(highlightedIndex) {
@@ -1207,7 +1196,6 @@ fun LyricsPanel(lyrics: List<LyricLine>, highlightedIndex: Int, onClose: () -> U
                     Icon(Icons.Default.Close, "Close Lyrics", tint = Color.White)
                 }
             }
-            if (hint != null) Text(hint, color = PulseRed, fontSize = 14.sp)
             if (lyrics.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("No lyrics available", color = Color(0xFF9A9A9A))
@@ -1227,7 +1215,7 @@ fun LyricsPanel(lyrics: List<LyricLine>, highlightedIndex: Int, onClose: () -> U
                             fontWeight = if (isHighlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .combinedClickable(enabled = onSeek != null && line.timeMs > 0, onLongClick = { onHold?.invoke(line.timeMs) }) {
+                                .clickable(enabled = onSeek != null && line.timeMs > 0) {
                                     onSeek?.invoke(line.timeMs)
                                 }
                                 .padding(vertical = 16.dp)

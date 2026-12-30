@@ -5,16 +5,18 @@ package com.pulse.music.video
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 
-/** Marks a video item. [audio] is set when picture and sound are two separate files. */
-data class VideoTag(val audio: Uri? = null)
+/** The picture (no sound) to show over a song. [lengthMs] is the song's length, 0 when unknown. */
+data class VideoTag(val picture: Uri, val lengthMs: Long = 0)
 
-/** Songs keep the normal cached source; videos and downloaded files are read directly. */
+/** The sound is always the song itself, so lyrics stay in time; a video only adds its picture. */
 class VideoAwareSourceFactory(
     context: Context,
     private val songs: DefaultMediaSourceFactory
@@ -25,10 +27,14 @@ class VideoAwareSourceFactory(
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val local = mediaItem.localConfiguration
-        val tag = local?.tag as? VideoTag
-        if (tag == null && local?.uri?.scheme != "file") return songs.createMediaSource(mediaItem)
-        val main = direct.createMediaSource(mediaItem)
-        val audio = tag?.audio ?: return main
-        return MergingMediaSource(main, direct.createMediaSource(MediaItem.fromUri(audio)))
+        val song = (if (local?.uri?.scheme == "file") direct else songs).createMediaSource(mediaItem)
+        val tag = local?.tag as? VideoTag ?: return song
+        val item = MediaItem.Builder().setUri(tag.picture)
+        if (tag.picture.scheme != "file") item.setMimeType(MimeTypes.APPLICATION_M3U8)
+        var picture = direct.createMediaSource(item.build())
+        // a longer video must not play on after the song
+        if (tag.lengthMs > 0) picture = ClippingMediaSource(picture, 0, tag.lengthMs * 1000)
+        // the song goes first: its timeline is the one the player shows
+        return MergingMediaSource(song, picture)
     }
 }

@@ -34,6 +34,19 @@ fun pickVideo(results: List<Candidate>, title: String, artist: String, seconds: 
     }?.id
 }
 
+/** The picture-only H.264 stream of an HLS master list: the largest whose short side is at most [maxSide]. */
+fun pickPicture(manifest: String, maxSide: Int): String? {
+    val lines = manifest.lines()
+    return lines.indices.mapNotNull { i ->
+        // with AUDIO= the sound is listed separately, so this stream is the picture alone
+        val info = lines[i].takeIf { it.startsWith("#EXT-X-STREAM-INF") && "avc1" in it && "AUDIO=" in it } ?: return@mapNotNull null
+        val size = Regex("RESOLUTION=(\\d+)x(\\d+)").find(info) ?: return@mapNotNull null
+        val side = minOf(size.groupValues[1].toInt(), size.groupValues[2].toInt())
+        val url = lines.getOrNull(i + 1)?.takeIf { it.startsWith("http") }
+        if (url == null || side > maxSide) null else side to url
+    }.maxByOrNull { it.first }?.second
+}
+
 /** YouTube Music and the song list word things differently: same title, and the same first singer when both name one. */
 fun sameSong(title: String, artist: String, otherTitle: String, otherArtist: String): Boolean {
     val name = words(core(title, "([-|"))

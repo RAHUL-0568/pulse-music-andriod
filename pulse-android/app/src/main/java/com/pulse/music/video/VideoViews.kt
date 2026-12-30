@@ -1,5 +1,6 @@
 package com.pulse.music.video
 
+import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -14,15 +15,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import com.pulse.music.R
 import com.pulse.music.domain.Song
 import kotlinx.coroutines.launch
 
-/** The picture only: the normal player buttons control it. */
+/** The picture only, filling the space (edges are cut off): the normal player buttons control it. */
 @Composable
 fun VideoBox(player: Player, modifier: Modifier = Modifier) {
     AndroidView(
         modifier = modifier,
-        factory = { context -> PlayerView(context).apply { useController = false; isClickable = false } },
+        factory = { context -> LayoutInflater.from(context).inflate(R.layout.video_fill, null) as PlayerView },
         update = { it.player = player },
         onRelease = { it.player = null }
     )

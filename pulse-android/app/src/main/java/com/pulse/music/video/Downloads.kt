@@ -2,7 +2,6 @@ package com.pulse.music.video
 
 import android.content.Context
 import android.net.Uri
-import androidx.media3.common.MediaItem
 import com.google.gson.Gson
 import com.pulse.music.domain.Song
 import kotlinx.coroutines.CoroutineScope
@@ -34,12 +33,8 @@ object Downloads {
 
     fun songFile(context: Context, songId: String): File? = file(context, songId, "song.m4a").takeIf { it.exists() }
 
-    fun videoItem(context: Context, songId: String): MediaItem? {
-        val video = file(context, songId, "video.mp4")
-        val audio = file(context, songId, "video.m4a")
-        if (!video.exists() || !audio.exists()) return null
-        return MediaItem.Builder().setUri(Uri.fromFile(video)).setTag(VideoTag(Uri.fromFile(audio))).build()
-    }
+    fun videoPicture(context: Context, songId: String): Uri? =
+        file(context, songId, "video.mp4").takeIf { it.exists() }?.let { Uri.fromFile(it) }
 
     fun list(context: Context): List<Song> = try {
         Gson().fromJson(prefs(context).getString("songs", "[]"), Array<Song>::class.java).toList()
@@ -99,13 +94,11 @@ object Downloads {
         else {
             val formats = YouTubeVideo.streams(videoId).getJSONArray("adaptiveFormats")
             val all = (0 until formats.length()).map { formats.getJSONObject(it) }.filter { it.has("url") && it.has("contentLength") }
-            val audio = all.firstOrNull { it.optInt("itag") == 140 }
             // the best H.264 picture up to 1080p
             val video = all.filter { "avc1" in it.optString("mimeType") && minOf(it.optInt("width"), it.optInt("height")) <= 1080 }
                 .maxByOrNull { minOf(it.optInt("width"), it.optInt("height")) }
-            if (audio == null || video == null) "Song saved. Its video cannot be downloaded."
+            if (video == null) "Song saved. Its video cannot be downloaded."
             else {
-                complete(file(context, song.id, "video.m4a")) { YouTubeVideo.saveRanges(audio.getString("url"), it, audio.getLong("contentLength")) }
                 complete(file(context, song.id, "video.mp4")) { YouTubeVideo.saveRanges(video.getString("url"), it, video.getLong("contentLength")) }
                 changes.update { it + 1 }
                 "Song and video saved: ${song.title}"

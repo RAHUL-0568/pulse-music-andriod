@@ -225,7 +225,7 @@ class MusicPlayerManager @Inject constructor(
                 gaplessEnabled = prefs[gaplessKey] ?: false
                 // Data saver: no streamed video (saved videos cost nothing)
                 if (prefs[booleanPreferencesKey("high_quality")] == false) {
-                    _videoSongs.value = _videoSongs.value.filterValues { it.localConfiguration?.uri?.scheme == "file" }
+                    _videoSongs.value = _videoSongs.value.filterValues { it.picture.scheme == "file" }
                 }
                 player1.skipSilenceEnabled = false
                 player2.skipSilenceEnabled = false
@@ -995,11 +995,9 @@ class MusicPlayerManager @Inject constructor(
             .setArtworkUri(if (song.albumArt != null) android.net.Uri.parse(song.albumArt) else null)
             .build()
             
-        _videoSongs.value[song.id]?.let {
-            return it.buildUpon().setMediaId(song.id).setMediaMetadata(metadata).build()
-        }
+        val picture = _videoSongs.value[song.id]
         com.pulse.music.video.Downloads.songFile(context, song.id)?.let {
-            return MediaItem.Builder().setMediaId(song.id).setUri(android.net.Uri.fromFile(it)).setMediaMetadata(metadata).build()
+            return MediaItem.Builder().setMediaId(song.id).setUri(android.net.Uri.fromFile(it)).setMediaMetadata(metadata).setTag(picture).build()
         }
 
         val uriStr = if (!song.id.startsWith("local_") && !song.source.contains("saavncdn.com") && !song.source.contains("youtube") && !song.source.endsWith(".mp3") && !song.source.endsWith(".m4a")) {
@@ -1012,14 +1010,15 @@ class MusicPlayerManager @Inject constructor(
             .setMediaId(song.id)
             .setUri(android.net.Uri.parse(uriStr))
             .setMediaMetadata(metadata)
+            .setTag(picture)
             .build()
     }
 
     // ── Music videos and downloads ───────────────────────────────────────
 
     /** Songs playing as their video, by song id. */
-    private val _videoSongs = MutableStateFlow<Map<String, MediaItem>>(emptyMap())
-    val videoSongs: StateFlow<Map<String, MediaItem>> = _videoSongs.asStateFlow()
+    private val _videoSongs = MutableStateFlow<Map<String, com.pulse.music.video.VideoTag>>(emptyMap())
+    val videoSongs: StateFlow<Map<String, com.pulse.music.video.VideoTag>> = _videoSongs.asStateFlow()
     private val noVideo = mutableSetOf<String>()
     private val playerPrefs = context.getSharedPreferences("pm_player", android.content.Context.MODE_PRIVATE)
     private val _audioOnly = MutableStateFlow(playerPrefs.getBoolean("audio_only", false))
@@ -1048,6 +1047,12 @@ class MusicPlayerManager @Inject constructor(
     private var extending = false
     private val usedSeeds = mutableSetOf<String>()
 
+    /** Songs YouTube Music would play after this one; the server's picks if that finds nothing. */
+    suspend fun similarSongs(song: Song): List<Song> = withContext(Dispatchers.IO) {
+        com.pulse.music.video.Discover.suggestions(listOf(song)) { onlineRepo.searchOnline(it).getOrNull()?.songs.orEmpty() }
+            .ifEmpty { onlineRepo.getRecommendations(song.artist, song.title).getOrNull().orEmpty() }
+    }
+
     /** Adds songs YouTube Music would play after the last queued one. */
     fun extendQueue() {
         val current = _currentSong.value ?: return
@@ -1057,10 +1062,7 @@ class MusicPlayerManager @Inject constructor(
         usedSeeds.add(seed.id)
         scope.launch {
             try {
-                val found = withContext(Dispatchers.IO) {
-                    com.pulse.music.video.Discover.suggestions(listOf(seed)) { onlineRepo.searchOnline(it).getOrNull()?.songs.orEmpty() }
-                        .ifEmpty { onlineRepo.getRecommendations(seed.artist, seed.title).getOrNull().orEmpty() }
-                }
+                val found = similarSongs(seed)
                 val have = _queue.value
                 val fresh = found.distinctBy { it.id }.filter { s ->
                     have.none { it.id == s.id || com.pulse.music.video.sameSong(it.title, it.artist, s.title, s.artist) }
@@ -1077,27 +1079,27 @@ class MusicPlayerManager @Inject constructor(
     }
     private var videoJob: Job? = null
 
-    private suspend fun findVideoItem(song: Song): MediaItem? {
+    private suspend fun findPicture(song: Song): com.pulse.music.video.VideoTag? {
         if (_audioOnly.value || com.pulse.music.ui.jam.JamSessionManager.isConnected.value || song.id.startsWith("local_") || song.id in noVideo) return null
-        com.pulse.music.video.Downloads.videoItem(context, song.id)?.let { return it }
+        val length = song.durationMs ?: 0L
+        com.pulse.music.video.Downloads.videoPicture(context, song.id)?.let { return com.pulse.music.video.VideoTag(it, length) }
         // saved as audio only: play that
         if (com.pulse.music.video.Downloads.songFile(context, song.id) != null) return null
         if (!wantHighQuality()) return null
+        // 720p on mobile data: a picture that stalls would stall the song with it
+        val metered = context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
         val lookup = scope.async(Dispatchers.IO) {
             runCatching {
                 val id = com.pulse.music.video.YouTubeVideo.find(song) ?: return@runCatching null
-                MediaItem.Builder()
-                    .setUri(com.pulse.music.video.YouTubeVideo.streams(id).getString("hlsManifestUrl"))
-                    .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
-                    .setTag(com.pulse.music.video.VideoTag())
-                    .build()
+                com.pulse.music.video.YouTubeVideo.picture(id, if (metered) 720 else 1080)
+                    ?.let { com.pulse.music.video.VideoTag(android.net.Uri.parse(it), length) }
             }.getOrNull()
         }
         return kotlinx.coroutines.withTimeoutOrNull(6000) { lookup.await() } // too slow: play the song
     }
 
     private suspend fun loadVideo(song: Song) {
-        val item = findVideoItem(song) ?: return
+        val item = findPicture(song) ?: return
         _videoSongs.value = _videoSongs.value + (song.id to item)
     }
 
@@ -1110,7 +1112,7 @@ class MusicPlayerManager @Inject constructor(
                 val idx = target.currentMediaItemIndex + offset
                 val song = _queue.value.getOrNull(idx) ?: continue
                 if (song.id in _videoSongs.value) continue
-                val item = findVideoItem(song) ?: continue
+                val item = findPicture(song) ?: continue
                 if (target !== player || idx >= target.mediaItemCount || target.getMediaItemAt(idx).mediaId != song.id) return@launch
                 val current = idx == target.currentMediaItemIndex
                 // don't restart a song that is already well underway

@@ -75,6 +75,11 @@ object YouTubeVideo {
         }
     }
 
+    /** The video's picture without its sound, as an HLS playlist. */
+    suspend fun picture(videoId: String, maxSide: Int): String? = withContext(Dispatchers.IO) {
+        pickPicture(call(Request.Builder().url(streams(videoId).getString("hlsManifestUrl"))), maxSide)
+    }
+
     // ---- Saving to disk -----------------------------------------------------
 
     /** A whole file in one request (the song servers allow that). */

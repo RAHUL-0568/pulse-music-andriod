@@ -23,6 +23,18 @@ class VideoMatchTest {
         assertNull(pickVideo(emptyList(), "Hello", "Adele", 0))
     }
 
+    @Test fun picksThePictureStream() {
+        fun stream(codec: String, size: String, url: String) = "#EXT-X-STREAM-INF:CODECS=\"$codec\",RESOLUTION=$size,AUDIO=\"234\"\n$url"
+        val manifest = listOf(
+            stream("avc1.4D401F,mp4a.40.2", "1280x720", "https://v/720"),
+            stream("avc1.640028,mp4a.40.2", "1920x1080", "https://v/1080"),
+            stream("vp09.00.50.08,mp4a.40.2", "3840x2160", "https://v/2160"),
+        ).joinToString("\n")
+        assertEquals("https://v/1080", pickPicture(manifest, 1080))
+        assertEquals("https://v/720", pickPicture(manifest, 720))
+        assertNull(pickPicture(manifest, 360))
+    }
+
     @Test fun matchesTheSameSong() {
         org.junit.Assert.assertTrue(sameSong("Kesariya (From \"Brahmastra\")", "Arijit Singh, Pritam", "Kesariya", "Arijit Singh"))
         org.junit.Assert.assertFalse(sameSong("Hello", "Adele", "Hello", "Lionel Richie"))
