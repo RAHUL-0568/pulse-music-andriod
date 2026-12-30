@@ -83,6 +83,7 @@ object Downloads {
                     e.message ?: "Download failed"
                 }
             }
+            android.util.Log.i("PulseDownload", message)
             pending.update { it - song.id }
             withContext(Dispatchers.Main) { done(message) }
         }

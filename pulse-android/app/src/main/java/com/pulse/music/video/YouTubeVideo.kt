@@ -24,7 +24,7 @@ object YouTubeVideo {
 
     private fun call(request: Request.Builder): String =
         http.newCall(request.header("User-Agent", USER_AGENT).build()).execute().use {
-            if (!it.isSuccessful) throw IOException("YouTube answered with error ${it.code}")
+            if (!it.isSuccessful) throw IOException("YouTube answered with error ${it.code} for ${it.request.url.encodedPath.take(30)}")
             it.body!!.string()
         }
 
@@ -98,7 +98,7 @@ object YouTubeVideo {
                 val request = Request.Builder().url(url).header("User-Agent", USER_AGENT)
                     .header("Range", "bytes=$at-${minOf(size, at + CHUNK) - 1}").build()
                 val part = http.newCall(request).execute().use {
-                    if (it.code != 206) throw IOException("YouTube answered with error ${it.code}")
+                    if (it.code != 206) throw IOException("YouTube answered with error ${it.code} at byte $at of the file")
                     it.body!!.bytes()
                 }
                 if (part.isEmpty()) throw IOException("The download stopped early")

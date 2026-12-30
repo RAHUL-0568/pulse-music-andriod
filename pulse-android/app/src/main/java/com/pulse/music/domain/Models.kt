@@ -10,6 +10,17 @@ data class Song(
     val source: String
 )
 
+/** The server's playlist names carry its own brand: take it out. */
+fun String?.noBrand(): String = orEmpty()
+    .replace(Regex("(?i)new (jio)?saavn charts - editorial - "), "Top charts: ")
+    .replace(Regex("(?i)\\b(jio)?saavn\\b ?"), "")
+    .trim()
+
+/** The server sends names with web codes in them (&quot;): turn them back, keeping the JSON valid. */
+fun decodeEntities(json: String): String =
+    if ('&' !in json) json
+    else json.replace("&quot;", "\\\"").replace("&#039;", "'").replace("&#39;", "'").replace("&amp;", "&")
+
 data class Artist(
     val id: String,
     val name: String,

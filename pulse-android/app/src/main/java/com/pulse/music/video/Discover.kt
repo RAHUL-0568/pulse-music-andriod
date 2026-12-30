@@ -17,7 +17,7 @@ import org.json.JSONObject
 object Discover {
     private val http = OkHttpClient()
 
-    private fun collect(o: Any?, key: String, out: MutableList<Any>) {
+    internal fun collect(o: Any?, key: String, out: MutableList<Any>) {
         if (o is JSONArray) for (i in 0 until o.length()) collect(o.opt(i), key, out)
         if (o is JSONObject) for (k in o.keys()) {
             val value = o.opt(k) ?: continue
@@ -25,7 +25,7 @@ object Discover {
         }
     }
 
-    private fun music(endpoint: String, body: JSONObject): JSONObject {
+    internal fun music(endpoint: String, body: JSONObject): JSONObject {
         val client = JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20261220.01.00").put("hl", "en").put("gl", "IN")
         body.put("context", JSONObject().put("client", client))
         val request = Request.Builder().url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
@@ -62,6 +62,11 @@ object Discover {
             .distinct()
             .filter { w -> used.none { sameSong(it.title, it.artist, w.first, w.second) } }
             .take(18)
+        inPulse(wanted, search)
+    }
+
+    /** The same songs as Pulse has them, found through [search]; ones it lacks are left out. */
+    suspend fun inPulse(wanted: List<Pair<String, String>>, search: suspend (String) -> List<Song>): List<Song> = coroutineScope {
         wanted.map { w ->
             async { search("${w.first} ${w.second}").firstOrNull { sameSong(w.first, w.second, it.title, it.artist) } }
         }.awaitAll().filterNotNull().distinctBy { it.id }

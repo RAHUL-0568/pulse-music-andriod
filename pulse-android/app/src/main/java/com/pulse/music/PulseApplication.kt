@@ -48,7 +48,11 @@ class PulseApplication : Application(), ImageLoaderFactory {
                 // Small thumbnails don't need the 500x500 cover: ask the CDN for a smaller one.
                 add(object : coil.intercept.Interceptor {
                     override suspend fun intercept(chain: coil.intercept.Interceptor.Chain): coil.request.ImageResult {
-                        val data = chain.request.data
+                        var request = chain.request
+                        val data = request.data
+                        if (data is String && data.contains("saavncdn.com")) {
+                            request = request.newBuilder().transformations(com.pulse.music.ui.components.CoverBrand(data)).build()
+                        }
                         val widthPx = (chain.size.width as? coil.size.Dimension.Pixels)?.px
                         if (data is String && widthPx != null && data.contains("saavncdn.com") && data.contains("500x500")) {
                             val smaller = when {
@@ -57,10 +61,10 @@ class PulseApplication : Application(), ImageLoaderFactory {
                                 else -> null
                             }
                             if (smaller != null) {
-                                return chain.proceed(chain.request.newBuilder().data(data.replace("500x500", smaller)).build())
+                                return chain.proceed(request.newBuilder().data(data.replace("500x500", smaller)).build())
                             }
                         }
-                        return chain.proceed(chain.request)
+                        return chain.proceed(request)
                     }
                 })
             }

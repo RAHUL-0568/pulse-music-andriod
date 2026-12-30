@@ -66,6 +66,15 @@ fun HomeScreen(
     val username by viewModel.username.collectAsState()
     val profilePicUri by viewModel.profilePicUri.collectAsState()
     var showHistory by remember { mutableStateOf(false) }
+    val rows by viewModel.rows.collectAsState()
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) { // also fires when first added to a screen already showing
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.refreshRows()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     val calendar = java.util.Calendar.getInstance()
     val hour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
@@ -311,6 +320,42 @@ fun HomeScreen(
                         }
                     }
                     
+                    item {
+                        SectionTitle("For this time of day")
+                        val chips = rememberLazyListState() // the mood picked by the clock must be on screen
+                        LaunchedEffect(rows.mood) { chips.animateScrollToItem((com.pulse.music.video.moods.indexOf(rows.mood) - 1).coerceAtLeast(0)) }
+                        LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                            items(com.pulse.music.video.moods) { mood ->
+                                val selected = mood == rows.mood
+                                Text(
+                                    mood,
+                                    color = if (selected) Color.Black else Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else Color(0xFF1F1F1F))
+                                        .clickable { viewModel.chooseMood(mood) }.padding(horizontal = 16.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    listOf(
+                        "" to rows.moodSongs, "Trending now" to rows.trending,
+                        "New releases" to rows.releases, "Hindi charts" to rows.chart
+                    ).forEach { (title, songs) ->
+                        if (songs.isNotEmpty()) item {
+                            if (title.isNotEmpty()) SectionTitle(title)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                                items(songs) { song ->
+                                    SongCard(song, onClick = {
+                                        viewModel.playSong(song, songs)
+                                        onNavigateToNowPlaying()
+                                    })
+                                }
+                            }
+                        }
+                    }
+
                     // Playlist rows are built from whatever the server's home response contains.
                     if (sectionsLoading.modules && state.modules.isEmpty()) {
                         item { PlaylistRowSkeleton() }

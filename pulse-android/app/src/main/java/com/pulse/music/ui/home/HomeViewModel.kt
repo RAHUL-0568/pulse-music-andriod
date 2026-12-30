@@ -28,6 +28,15 @@ sealed class HomeUiState {
 /** Which parts of Home are still waiting for the server (the screen shows placeholders for them). */
 data class HomeSectionsLoading(val suggested: Boolean = false, val modules: Boolean = false)
 
+/** The rows that change on their own, from YouTube Music's lists. */
+data class ExploreRows(
+    val mood: String = "",
+    val moodSongs: List<Song> = emptyList(),
+    val trending: List<Song> = emptyList(),
+    val releases: List<Song> = emptyList(),
+    val chart: List<Song> = emptyList()
+)
+
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val repository: com.pulse.music.data.repository.OnlineMusicRepository,
@@ -44,6 +53,59 @@ class HomeViewModel @Inject constructor(
 
     companion object {
         var cachedUiState: HomeUiState.Success? = null
+        private var cachedRows = ExploreRows()
+        private var rowsLoadedAt = 0L
+        private var rowsHour = ""
+    }
+
+    private val _rows = MutableStateFlow(cachedRows)
+    val rows: StateFlow<ExploreRows> = _rows.asStateFlow()
+    private var rowsJob: Job? = null
+    private var moodJob: Job? = null
+
+    private fun day() = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+
+    private fun show(change: (ExploreRows) -> ExploreRows) {
+        _rows.update(change)
+        cachedRows = _rows.value
+    }
+
+    private suspend fun songs(list: () -> List<Pair<String, String>>): List<Song> = withContext(Dispatchers.IO) {
+        com.pulse.music.video.Discover.inPulse(list().take(15)) { repository.searchOnline(it).getOrNull()?.songs.orEmpty() }
+    }
+
+    /** Called whenever Home comes into view: reloads after 3 hours or when the time of day changes. */
+    fun refreshRows() {
+        val mood = com.pulse.music.video.moodAt(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+        val sameTime = mood == rowsHour && System.currentTimeMillis() - rowsLoadedAt < 3 * 60 * 60 * 1000L
+        if (sameTime || rowsJob?.isActive == true) return
+        if (rowsLoadedAt > 0) loadData(background = true) // "Picked for you" and the server's rows too
+        chooseMood(if (mood == rowsHour) _rows.value.mood.ifEmpty { mood } else mood)
+        rowsJob = viewModelScope.launch {
+            // an empty answer (offline) keeps what was there, and is asked again next time
+            fun loaded() { rowsLoadedAt = System.currentTimeMillis(); rowsHour = mood }
+            launch {
+                val found = songs { com.pulse.music.video.Explore.trending() }
+                if (found.isNotEmpty()) { show { it.copy(trending = found) }; loaded() }
+            }
+            launch {
+                val found = songs { com.pulse.music.video.Explore.newSingles() }
+                if (found.isNotEmpty()) show { it.copy(releases = found) }
+            }
+            launch {
+                val found = songs { com.pulse.music.video.Explore.hindiChart() }
+                if (found.isNotEmpty()) show { it.copy(chart = found) }
+            }
+        }
+    }
+
+    fun chooseMood(mood: String) {
+        moodJob?.cancel()
+        show { it.copy(mood = mood, moodSongs = if (it.mood == mood) it.moodSongs else emptyList()) }
+        moodJob = viewModelScope.launch {
+            val found = songs { com.pulse.music.video.Explore.mood(mood, day()) }
+            if (found.isNotEmpty()) show { it.copy(moodSongs = found) }
+        }
     }
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)

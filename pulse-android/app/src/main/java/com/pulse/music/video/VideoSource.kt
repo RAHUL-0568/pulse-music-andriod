@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.WrappingMediaSource
 
 /** The picture (no sound) to show over a song. [lengthMs] is the song's length, 0 when unknown. */
 data class VideoTag(val picture: Uri, val lengthMs: Long = 0)
@@ -25,7 +26,17 @@ class VideoAwareSourceFactory(
         DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory().setUserAgent(YouTubeVideo.USER_AGENT))
     )
 
+    // The player would keep the old source when only the picture changes (the song's address is the same),
+    // so say no to that and it builds a new one.
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        val picture = mediaItem.localConfiguration?.tag
+        return object : WrappingMediaSource(build(mediaItem)) {
+            override fun canUpdateMediaItem(item: MediaItem) =
+                item.localConfiguration?.tag == picture && super.canUpdateMediaItem(item)
+        }
+    }
+
+    private fun build(mediaItem: MediaItem): MediaSource {
         val local = mediaItem.localConfiguration
         val song = (if (local?.uri?.scheme == "file") direct else songs).createMediaSource(mediaItem)
         val tag = local?.tag as? VideoTag ?: return song

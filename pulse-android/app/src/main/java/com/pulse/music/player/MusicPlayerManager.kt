@@ -80,7 +80,11 @@ class MusicPlayerManager @Inject constructor(
                         // same song under one key mixed two different files, which broke seeking.
                         val fullyCachedKey = listOf("320", "160", "96", "x")
                             .map { "song_${songId}_$it" }
-                            .firstOrNull { audioCache.isCached(it, 0, androidx.media3.common.C.LENGTH_UNSET.toLong()) }
+                            .firstOrNull {
+                                // isCached() throws on an unknown length, so ask for the saved file's real one
+                                val size = androidx.media3.datasource.cache.ContentMetadata.getContentLength(audioCache.getContentMetadata(it))
+                                size > 0 && audioCache.isCached(it, 0, size)
+                            }
 
                         // Already fully on disk: skip the lookup (a network call) and the download.
                         if (fullyCachedKey != null) {

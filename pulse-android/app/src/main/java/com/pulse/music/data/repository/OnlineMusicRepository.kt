@@ -60,7 +60,10 @@ class OnlineMusicRepository @Inject constructor(
     
     suspend fun getHome(): Result<com.pulse.music.data.network.HomeResponse> {
         return try {
-            Result.success(apiService.getHome())
+            val home = apiService.getHome()
+            Result.success(home.copy(modules = home.modules.map { module ->
+                module.copy(title = module.title.noBrand(), items = module.items.map { it.copy(title = it.title.noBrand()) })
+            }))
         } catch (e: Exception) {
             android.util.Log.e("PulseAPI", "getHome failed", e)
             Result.failure(e)
@@ -111,7 +114,8 @@ class OnlineMusicRepository @Inject constructor(
 
     suspend fun getAlbumInfo(id: String): Result<Album> {
         return try {
-            Result.success(apiService.getAlbum(id))
+            val album = apiService.getAlbum(id)
+            Result.success(album.copy(title = album.title.noBrand()))
         } catch(e: Exception) {
             Result.failure(e)
         }

@@ -64,6 +64,10 @@ class NowPlayingViewModel @Inject constructor(
     val lyricsState: StateFlow<LyricsState> = _lyricsState.asStateFlow()
 
     private var currentFetchingSongId: String? = null
+    // init{} uses these straight away: declare them above it
+    private var lyricsJob: kotlinx.coroutines.Job? = null
+    private var recsJob: kotlinx.coroutines.Job? = null
+    private val _rawRecommendations = MutableStateFlow<List<Song>>(emptyList())
 
     init {
         viewModelScope.launch {
@@ -145,7 +149,6 @@ class NowPlayingViewModel @Inject constructor(
         }
     }
 
-    private val _rawRecommendations = MutableStateFlow<List<Song>>(emptyList())
     
     val recommendations = combine(_rawRecommendations, queue) { recs, q ->
         val queueTitles = q.map { it.title.trim().lowercase() + it.artist.trim().lowercase() }.toSet()
@@ -156,8 +159,6 @@ class NowPlayingViewModel @Inject constructor(
         musicPlayerManager.playSong(song)
     }
 
-    private var lyricsJob: kotlinx.coroutines.Job? = null
-    private var recsJob: kotlinx.coroutines.Job? = null
 
     fun fetchLyricsAndRecommendations(title: String, artist: String, songId: String? = null) {
         // Cancel the previous song's requests so a slow reply can't overwrite this song's lyrics.

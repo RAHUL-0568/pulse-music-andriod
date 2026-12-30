@@ -7,6 +7,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -171,8 +172,18 @@ object NetworkModule {
                 .build()
         }
 
+        val entityInterceptor = Interceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val body = response.body
+            if (body?.contentType()?.subtype != "json") response
+            else response.newBuilder()
+                .body(com.pulse.music.domain.decodeEntities(body.string()).toResponseBody(body.contentType()))
+                .build()
+        }
+
         return OkHttpClient.Builder()
             .cache(cache)
+            .addInterceptor(entityInterceptor)
             .addInterceptor(headerInterceptor)
             .addInterceptor(failoverInterceptor)
             .addInterceptor(accountGuardInterceptor)

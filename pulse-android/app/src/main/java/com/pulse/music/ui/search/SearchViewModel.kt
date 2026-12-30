@@ -306,7 +306,10 @@ class SearchViewModel @Inject constructor(
 
     fun playSong(song: Song, contextList: List<Song>) {
         saveRecentSearch(_uiState.value.query)
-        musicPlayerManager.playSongFromList(song, contextList)
+        // the other results are mostly versions of the same song: queue just this one and let
+        // the endless queue add a variety (a Jam has no endless queue, so it keeps the results)
+        val jam = com.pulse.music.ui.jam.JamSessionManager.isConnected.value
+        musicPlayerManager.playSongFromList(song, if (jam) contextList else listOf(song))
     }
 
     fun addToQueue(song: Song) {
