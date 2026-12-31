@@ -33,6 +33,20 @@ class VideoMatchTest {
         assertNull(pickVideo(own.dropLast(1), "Guroor", "Bharat Chauhan", 337))
     }
 
+    @Test fun backgroundLookupsLeaveRoomForTaps() {
+        var running = 0
+        var most = 0
+        kotlinx.coroutines.runBlocking {
+            Discover.inPulse(List(18) { "Song $it" to "Singer" }) {
+                most = maxOf(most, ++running)
+                kotlinx.coroutines.delay(5)
+                running--
+                emptyList()
+            }
+        }
+        assertEquals(3, most)
+    }
+
     @Test fun picksThePictureStream() {
         fun stream(codec: String, size: String, url: String) = "#EXT-X-STREAM-INF:CODECS=\"$codec\",RESOLUTION=$size,AUDIO=\"234\"\n$url"
         val manifest = listOf(

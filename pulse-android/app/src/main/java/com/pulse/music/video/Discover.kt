@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -16,6 +18,8 @@ import org.json.JSONObject
 /** YouTube Music's internal API picks what to suggest; the songs themselves still come from Pulse. */
 object Discover {
     private val http = OkHttpClient()
+    // OkHttp runs 5 requests to a server at once: these leave 2 free for what was just tapped
+    private val slots = Semaphore(3)
 
     internal fun collect(o: Any?, key: String, out: MutableList<Any>) {
         if (o is JSONArray) for (i in 0 until o.length()) collect(o.opt(i), key, out)
@@ -68,7 +72,7 @@ object Discover {
     /** The same songs as Pulse has them, found through [search]; ones it lacks are left out. */
     suspend fun inPulse(wanted: List<Pair<String, String>>, search: suspend (String) -> List<Song>): List<Song> = coroutineScope {
         wanted.map { w ->
-            async { search("${w.first} ${w.second}").firstOrNull { sameSong(w.first, w.second, it.title, it.artist) } }
+            async { slots.withPermit { search("${w.first} ${w.second}") }.firstOrNull { sameSong(w.first, w.second, it.title, it.artist) } }
         }.awaitAll().filterNotNull().distinctBy { it.id }
     }
 
