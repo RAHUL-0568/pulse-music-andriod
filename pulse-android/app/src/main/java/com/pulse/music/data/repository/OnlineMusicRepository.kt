@@ -21,6 +21,8 @@ class OnlineMusicRepository @Inject constructor(
         return try {
             val response = apiService.search(query)
             Result.success(response)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -29,6 +31,8 @@ class OnlineMusicRepository @Inject constructor(
     suspend fun searchByLyrics(lyricLine: String): Result<SearchResponse> {
         return try {
             Result.success(apiService.searchByLyrics(lyricLine))
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

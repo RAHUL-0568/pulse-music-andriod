@@ -59,7 +59,7 @@ class SearchViewModel @Inject constructor(
         fetchRecentSearches()
         viewModelScope.launch {
             _uiState.map { it.query }
-                .debounce(300)
+                .debounce(500)
                 .distinctUntilChanged()
                 .collectLatest { query ->
                     performSearch(query)
@@ -247,6 +247,14 @@ class SearchViewModel @Inject constructor(
                         if (response.songs.isNotEmpty()) {
                             songDao.insertSongs(response.songs.map { SongEntity(it.id, it.title, it.artist, it.album, it.albumArt, it.source) })
                         }
+                        _uiState.update {
+                            it.copy(
+                                songs = SearchSectionState(data = combinedSongs, isLoading = combinedSongs.isEmpty()),
+                                albums = SearchSectionState(data = response.albums, isLoading = false),
+                                artists = SearchSectionState(data = response.artists, isLoading = false),
+                                onlinePlaylists = SearchSectionState(data = response.playlists, isLoading = false)
+                            )
+                        }
                         // Weak results (typo, song + singer typed together)? Try smarter sub-queries,
                         // merge everything and re-rank by relevance.
                         if (SearchRanker.bestScore(combinedSongs, query) < 0.9) {
@@ -290,6 +298,8 @@ class SearchViewModel @Inject constructor(
                             )
                         }
                     }
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     _uiState.update {
                         it.copy(
