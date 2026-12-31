@@ -23,6 +23,16 @@ class VideoMatchTest {
         assertNull(pickVideo(emptyList(), "Hello", "Adele", 0))
     }
 
+    @Test fun takesTheSingersOwnLyricVideoWhenThereIsNoOther() {
+        val own = listOf(
+            Candidate("acoustic", "Guroor (Acoustic)", "Bharat Chauhan", true, 233),
+            Candidate("audio", "Bharat Chauhan - Guroor (Official Audio)", "Bharat Chauhan", true, 338),
+            Candidate("lyric", "Bharat Chauhan - Guroor (Official Lyric Video)", "Bharat Chauhan", true, 338),
+        )
+        assertEquals("lyric", pickVideo(own, "Guroor", "Bharat Chauhan", 337))
+        assertNull(pickVideo(own.dropLast(1), "Guroor", "Bharat Chauhan", 337))
+    }
+
     @Test fun picksThePictureStream() {
         fun stream(codec: String, size: String, url: String) = "#EXT-X-STREAM-INF:CODECS=\"$codec\",RESOLUTION=$size,AUDIO=\"234\"\n$url"
         val manifest = listOf(

@@ -6,7 +6,8 @@ import kotlin.math.abs
 data class Candidate(val id: String, val title: String, val channel: String, val verified: Boolean, val seconds: Int)
 
 private val banned = listOf("lyric", "lyrics", "lyrical", "audio", "cover", "remix", "slowed", "reverb", "lofi", "live", "jukebox",
-    "teaser", "trailer", "promo", "karaoke", "reaction", "instrumental", "shorts", "status")
+    "teaser", "trailer", "promo", "karaoke", "reaction", "instrumental", "shorts", "status", "acoustic", "unplugged")
+private val lyricWords = setOf("lyric", "lyrics", "lyrical")
 
 // Lower case words only, padded with spaces, so " live " does not match "alive".
 private fun words(s: String) = s.lowercase().split(Regex("[\\s.,:;!?'\"|\\-_()\\[\\]{}/&+#]+"))
@@ -23,15 +24,21 @@ fun pickVideo(results: List<Candidate>, title: String, artist: String, seconds: 
     val song = words(core(title, "([-|"))
     val singer = words(core(artist, ",&|("))
     if (song.length < 3) return null
-    return results.firstOrNull { v ->
+    // only verified channels: labels and the artists themselves
+    fun fits(v: Candidate, allowed: Set<String>): Boolean {
         val name = words(v.title)
-        // only verified channels: labels and the artists themselves
-        v.verified && song in name &&
-            banned.none { " $it " in name && " $it " !in words(title) } &&
-            v.seconds >= 90 && (seconds <= 0 || abs(v.seconds - seconds) <= 120) &&
+        return v.verified && song in name && v.seconds >= 90 &&
+            banned.none { it !in allowed && " $it " in name && " $it " !in words(title) }
+    }
+    val official = results.firstOrNull { v ->
+        fits(v, emptySet()) && (seconds <= 0 || abs(v.seconds - seconds) <= 120) &&
             // another singer's song with the same name must not get through
-            ((singer.length > 2 && (singer in name || singer in words(v.channel))) || (seconds > 0 && abs(v.seconds - seconds) <= 10))
-    }?.id
+            ((singer.length > 2 && (singer in words(v.title) || singer in words(v.channel))) || (seconds > 0 && abs(v.seconds - seconds) <= 10))
+    }
+    // no official video: a lyric video from the singer's own channel, of the same recording
+    return (official ?: results.firstOrNull { v ->
+        fits(v, lyricWords) && singer.length > 2 && words(v.channel) == singer && seconds > 0 && abs(v.seconds - seconds) <= 10
+    })?.id
 }
 
 /** The picture-only H.264 stream of an HLS master list: the largest whose short side is at most [maxSide]. */
