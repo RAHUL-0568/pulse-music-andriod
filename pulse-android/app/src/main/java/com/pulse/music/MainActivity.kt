@@ -211,6 +211,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // A Jam link tapped while the app is open
+                androidx.compose.runtime.LaunchedEffect(openJamRequest.value) {
+                    openJamRequest.value?.let {
+                        openJamRequest.value = null
+                        navController.navigate("jam?roomId=" + android.net.Uri.encode(it)) { launchSingleTop = true }
+                    }
+                }
+
                 // A pop-up the first time a new version is found while the app is open
                 var dismissedUpdate by remember { mutableStateOf<String?>(null) }
                 val foundUpdate = updateAvailable
@@ -418,7 +426,8 @@ class MainActivity : ComponentActivity() {
                                 }),
                                 deepLinks = listOf(
                                     androidx.navigation.navDeepLink { uriPattern = "pulse://jam/{roomId}" },
-                                    androidx.navigation.navDeepLink { uriPattern = "https://pulsemusic.app/jam/{roomId}" }
+                                    androidx.navigation.navDeepLink { uriPattern = "https://pulsemusic.app/jam/{roomId}" },
+                                    androidx.navigation.navDeepLink { uriPattern = "https://130-210-39-184.sslip.io/jam/{roomId}" }
                                 )
                             ) { backStackEntry ->
                                 val roomId = backStackEntry.arguments?.getString("roomId")
@@ -562,10 +571,15 @@ class MainActivity : ComponentActivity() {
 
     // Set when the user taps the update notification
     private val openProfileRequest = mutableStateOf(false)
+    // Set when a Jam link or notification is tapped while the app is already open
+    private val openJamRequest = mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("open_profile", false)) openProfileRequest.value = true
+        val link = intent.data
+        val isJam = link != null && (link.host == "jam" || link.pathSegments.firstOrNull() == "jam")
+        if (isJam) link?.lastPathSegment?.let { openJamRequest.value = it }
     }
 
     override fun onResume() {

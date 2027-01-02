@@ -23,6 +23,7 @@
         
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <intent-filter>
@@ -35,6 +36,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="pulse" android:host="jam" />
                 <data android:scheme="https" android:host="pulsemusic.app" android:pathPrefix="/jam" />
+            </intent-filter>
+            <!-- Shared Jam links open straight in the app (verified through /.well-known/assetlinks.json) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="130-210-39-184.sslip.io" android:pathPrefix="/jam/" />
             </intent-filter>
         </activity>
         

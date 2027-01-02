@@ -3,6 +3,7 @@ package com.pulse.music.ui.nowplaying
 import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import com.pulse.music.ui.components.PlayingAnimation
@@ -626,8 +627,13 @@ fun MainPlayerContent(
             Spacer(modifier = Modifier.height(24.dp))
 
             // PLAYBACK CONTROLS (Middle Row)
+            // A Jam guest sees shuffle and repeat but cannot press them.
+            val inJam by com.pulse.music.ui.jam.JamSessionManager.isConnected.collectAsState()
+            val jamPeople by com.pulse.music.ui.jam.JamSessionManager.participants.collectAsState()
+            val jamMe by com.pulse.music.ui.jam.JamSessionManager.currentUserId.collectAsState()
+            val jamLocked = inJam && jamPeople.none { it.optString("user_id") == jamMe && it.optString("role") == "HOST" }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { viewModel.toggleShuffle() }) {
+                IconButton(onClick = { viewModel.toggleShuffle() }, enabled = !jamLocked, modifier = Modifier.alpha(if (jamLocked) 0.3f else 1f)) {
                     Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) PulseRed else mutedGray, modifier = Modifier.size(24.dp))
                 }
                 IconButton(onClick = { viewModel.skipPrevious() }, modifier = Modifier.size(56.dp)) {
@@ -655,7 +661,7 @@ fun MainPlayerContent(
                 IconButton(onClick = { viewModel.skipNext() }, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Default.SkipNext, "Next", tint = pureWhite, modifier = Modifier.size(40.dp))
                 }
-                IconButton(onClick = { viewModel.cycleRepeatMode() }) {
+                IconButton(onClick = { viewModel.cycleRepeatMode() }, enabled = !jamLocked, modifier = Modifier.alpha(if (jamLocked) 0.3f else 1f)) {
                     val tintColor = if (repeatMode != RepeatMode.OFF) PulseRed else mutedGray
                     Icon(
                         imageVector = when (repeatMode) { 

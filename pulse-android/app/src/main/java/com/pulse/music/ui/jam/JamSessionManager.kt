@@ -94,6 +94,13 @@ object JamSessionManager {
         _incomingQueueAppend.value = null
     }
 
+    /** In a Jam only the admin (host) changes shuffle and repeat. */
+    fun blockedForGuest(): Boolean {
+        if (!_isConnected.value || isHost) return false
+        toast("Only the Jam admin can change shuffle and repeat")
+        return true
+    }
+
     private fun toast(message: String) {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             applicationContext?.let { android.widget.Toast.makeText(it, message, android.widget.Toast.LENGTH_LONG).show() }

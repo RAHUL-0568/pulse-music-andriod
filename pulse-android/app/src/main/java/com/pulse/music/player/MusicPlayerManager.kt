@@ -1264,6 +1264,7 @@ class MusicPlayerManager @Inject constructor(
 
     /** Toggle shuffle on/off. */
     fun toggleShuffle() {
+        if (com.pulse.music.ui.jam.JamSessionManager.blockedForGuest()) return
         val newState = !_shuffleEnabled.value
         _shuffleEnabled.value = newState
         
@@ -1291,6 +1292,7 @@ class MusicPlayerManager @Inject constructor(
     }
     
     fun setShuffleEnabled(enabled: Boolean) {
+        if (com.pulse.music.ui.jam.JamSessionManager.isConnected.value && !com.pulse.music.ui.jam.JamSessionManager.isHost) return
         if (_shuffleEnabled.value != enabled) {
             _shuffleEnabled.value = enabled
             if (com.pulse.music.ui.jam.JamSessionManager.isConnected.value) {
@@ -1321,6 +1323,7 @@ class MusicPlayerManager @Inject constructor(
 
     /** Cycle repeat mode: OFF → ALL → ONE → OFF. */
     fun cycleRepeatMode() {
+        if (com.pulse.music.ui.jam.JamSessionManager.blockedForGuest()) return
         _repeatMode.value = when (_repeatMode.value) {
             RepeatMode.OFF -> RepeatMode.ALL
             RepeatMode.ALL -> RepeatMode.ONE

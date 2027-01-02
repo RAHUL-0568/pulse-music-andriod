@@ -136,8 +136,10 @@ fun JamScreen(
 
     LaunchedEffect(roomId) {
         viewModel.fetchMyJams()
-        if (roomId != null && !isConnected) {
-            viewModel.connectToJamSession(roomId)
+        if (roomId != null && !roomId.equals(viewModel.currentRoomId.value, ignoreCase = true)) {
+            // A link to another Jam leaves the one you are in.
+            if (viewModel.isConnected.value) viewModel.disconnect()
+            viewModel.connectToJamSession(roomId.uppercase())
         }
     }
 
@@ -399,7 +401,7 @@ fun JamScreen(
                 }
             } else {
                 val code = currentRoomId ?: ""
-                val inviteLink = "pulse://jam/$code"
+                val inviteLink = "https://130-210-39-184.sslip.io/jam/$code" // opens the app on this Jam
 
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
                     // Header
