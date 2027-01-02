@@ -33,7 +33,13 @@ data class HomeResponse(
     val modules: List<HomeModule>
 )
 
+/** One of the home page's genre rows. */
+data class GenreRow(val title: String, val songs: List<Song>)
+
 interface PulseApiService {
+    @GET("api/v1/genres")
+    suspend fun getGenres(): List<GenreRow>
+
     @GET("api/v1/search")
     suspend fun search(
         @Query("q") query: String,

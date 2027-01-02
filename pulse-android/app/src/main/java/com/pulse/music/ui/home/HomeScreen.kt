@@ -95,6 +95,23 @@ fun HomeScreen(
     
     val greetingText = if (!username.isNullOrEmpty()) "$greetingPrefix, $username!" else "$greetingPrefix!"
     
+    // Declared before the full-screen lists below, so Home keeps its place while one is open.
+    val listState = rememberLazyListState()
+    var openGenre by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val genre = rows.genres.firstOrNull { it.title == openGenre }
+    if (genre != null) {
+        RecentlyPlayedScreen(
+            title = genre.title,
+            songs = genre.songs,
+            onBack = { openGenre = null },
+            onSongClick = { song ->
+                viewModel.playSong(song, genre.songs)
+                onNavigateToNowPlaying()
+            }
+        )
+        return
+    }
+
     if (showHistory && uiState is HomeUiState.Success) {
         val state = uiState as HomeUiState.Success
         RecentlyPlayedScreen(
@@ -111,7 +128,6 @@ fun HomeScreen(
         return
     }
     
-    val listState = rememberLazyListState()
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 } }
     val topBarColor by androidx.compose.animation.animateColorAsState(
         targetValue = if (scrolled) Color(0xFF14090D) else Color.Transparent,
@@ -320,6 +336,21 @@ fun HomeScreen(
                         }
                     }
                     
+                    rows.genres.forEach { row ->
+                        item {
+                            SectionTitle(row.title)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                                items(row.songs.take(10)) { song ->
+                                    SongCard(song, onClick = {
+                                        viewModel.playSong(song, row.songs)
+                                        onNavigateToNowPlaying()
+                                    })
+                                }
+                                if (row.songs.size > 10) item { ShowMoreCard { openGenre = row.title } }
+                            }
+                        }
+                    }
+
                     item {
                         SectionTitle("For this time of day")
                         val chips = rememberLazyListState() // the mood picked by the clock must be on screen
@@ -341,7 +372,7 @@ fun HomeScreen(
                     }
                     listOf(
                         "" to rows.moodSongs, "Trending now" to rows.trending,
-                        "New releases" to rows.releases, "Hindi charts" to rows.chart
+                        "New releases" to (if (rows.genres.any { it.title == "New Releases" }) emptyList() else rows.releases), "Hindi charts" to rows.chart
                     ).forEach { (title, songs) ->
                         if (songs.isNotEmpty()) item {
                             if (title.isNotEmpty()) SectionTitle(title)
@@ -362,7 +393,7 @@ fun HomeScreen(
                         item { PlaylistRowSkeleton() }
                     }
                     state.modules.forEach { module ->
-                        if (module.items.isNotEmpty()) {
+                        if (module.items.isNotEmpty() && rows.genres.none { it.title == module.title }) {
                             item {
                                 SectionTitle(module.title)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
@@ -486,6 +517,21 @@ fun SectionTitle(title: String, onSeeAll: (() -> Unit)? = null) {
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
+    }
+}
+
+/** The last card of a genre row: opens the whole list. */
+@Composable
+fun ShowMoreCard(onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(160.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF1F1F1F))
+            .clickable(onClick = onClick)
+    ) {
+        Text("Show more", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF6B5E))
     }
 }
 
@@ -847,13 +893,15 @@ fun RecentlyPlayedScreen(
     songs: List<Song>,
     onBack: () -> Unit,
     onSongClick: (Song) -> Unit,
-    onRemoveSong: (Song) -> Unit
+    onRemoveSong: ((Song) -> Unit)? = null,
+    title: String = "Recently Played"
 ) {
+    androidx.activity.compose.BackHandler(onBack = onBack)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Recently Played", color = MaterialTheme.colorScheme.onBackground) },
+                title = { Text(title, color = MaterialTheme.colorScheme.onBackground) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
@@ -916,7 +964,7 @@ fun RecentlyPlayedScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = { onRemoveSong(song) }) {
+                    if (onRemoveSong != null) IconButton(onClick = { onRemoveSong(song) }) {
                         Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color.Gray, modifier = Modifier.size(20.dp))
                     }
                 }

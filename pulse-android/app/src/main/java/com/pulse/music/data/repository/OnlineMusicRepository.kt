@@ -46,6 +46,9 @@ class OnlineMusicRepository @Inject constructor(
         }
     }
     
+    suspend fun getGenres(): List<com.pulse.music.data.network.GenreRow> =
+        try { apiService.getGenres() } catch (e: Exception) { emptyList() }
+
     suspend fun getTrending(): Result<List<Song>> {
         return try {
             Result.success(apiService.getTrending())

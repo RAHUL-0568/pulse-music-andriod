@@ -34,7 +34,8 @@ data class ExploreRows(
     val moodSongs: List<Song> = emptyList(),
     val trending: List<Song> = emptyList(),
     val releases: List<Song> = emptyList(),
-    val chart: List<Song> = emptyList()
+    val chart: List<Song> = emptyList(),
+    val genres: List<com.pulse.music.data.network.GenreRow> = emptyList()
 )
 
 @HiltViewModel
@@ -84,6 +85,10 @@ class HomeViewModel @Inject constructor(
         rowsJob = viewModelScope.launch {
             // an empty answer (offline) keeps what was there, and is asked again next time
             fun loaded() { rowsLoadedAt = System.currentTimeMillis(); rowsHour = mood }
+            launch {
+                val found = repository.getGenres()
+                if (found.isNotEmpty()) show { it.copy(genres = found) }
+            }
             launch {
                 val found = songs { com.pulse.music.video.Explore.trending() }
                 if (found.isNotEmpty()) { show { it.copy(trending = found) }; loaded() }
