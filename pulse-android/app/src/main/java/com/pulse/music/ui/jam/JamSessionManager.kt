@@ -315,7 +315,7 @@ object JamSessionManager {
                 if (response?.code == 403) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         applicationContext?.let { ctx ->
-                            android.widget.Toast.makeText(ctx, "Incorrect Room Code", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(ctx, "No Jam exists with this code", android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                 }
