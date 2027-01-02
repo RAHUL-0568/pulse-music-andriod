@@ -1,5 +1,6 @@
 package com.pulse.music.data.repository
 
+import kotlinx.coroutines.launch
 import com.pulse.music.data.local.SongDao
 import com.pulse.music.data.local.SongEntity
 import android.content.Context
@@ -112,13 +113,19 @@ class MusicRepository @Inject constructor(
         if (online.isSuccess) emit(online.getOrDefault(emptyList())) else emit(emptyList())
     }
     
-    fun getArtistInfo(name: String): Flow<Artist?> = flow {
+    // A few songs are shown as soon as they arrive; the whole page replaces them.
+    fun getArtistInfo(name: String): Flow<Artist?> = kotlinx.coroutines.flow.channelFlow<Artist?> {
+        val first = launch {
+            val quick = onlineRepo.getArtistInfo(name, quick = true).getOrNull()
+            if (quick != null && quick.topTracks.isNotEmpty()) send(quick)
+        }
         val online = onlineRepo.getArtistInfo(name)
+        first.cancel()
         if (online.isSuccess) {
-            emit(online.getOrNull())
+            send(online.getOrNull())
         } else {
             // Emit a fallback so the UI stops spinning
-            emit(Artist(id = name, name = name, bio = "Artist not found or offline", topTracks = emptyList(), albums = emptyList()))
+            send(Artist(id = name, name = name, bio = "Artist not found or offline", topTracks = emptyList(), albums = emptyList()))
         }
     }
 

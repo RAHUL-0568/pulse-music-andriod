@@ -53,7 +53,8 @@ interface PulseApiService {
 
     @GET("api/v1/artist/{name}")
     suspend fun getArtist(
-        @Path("name") name: String
+        @Path("name") name: String,
+        @Query("quick") quick: Int? = null // 1 = only a few songs, fast
     ): Artist
 
     @GET("api/v1/recommendations")

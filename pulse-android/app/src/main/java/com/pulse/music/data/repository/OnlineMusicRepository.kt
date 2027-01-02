@@ -74,9 +74,9 @@ class OnlineMusicRepository @Inject constructor(
         }
     }
     
-    suspend fun getArtistInfo(name: String): Result<Artist> {
+    suspend fun getArtistInfo(name: String, quick: Boolean = false): Result<Artist> {
         return try {
-            Result.success(apiService.getArtist(name))
+            Result.success(apiService.getArtist(name, if (quick) 1 else null))
         } catch(e: Exception) {
             android.util.Log.e("PulseAPI", "getArtistInfo failed for name: $name", e)
             Result.failure(e)

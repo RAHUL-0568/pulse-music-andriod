@@ -156,6 +156,7 @@ object NetworkModule {
             val hour = 3600L
             val day = 24 * hour
             val maxAgeSecs: Long? = when {
+                request.url.queryParameter("quick") != null -> null // a part page, never kept
                 path.contains("/user/") || path.contains("/auth/") ||
                     path.contains("/jam/") || path.contains("/admin/") || path.endsWith("/health") -> null
                 path.contains("/lyrics") -> 30 * day
