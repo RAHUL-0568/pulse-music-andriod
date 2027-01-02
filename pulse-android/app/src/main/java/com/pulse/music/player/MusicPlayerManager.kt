@@ -855,6 +855,7 @@ class MusicPlayerManager @Inject constructor(
             player.play()
             preBufferAlternatePlayer()
             com.pulse.music.ui.jam.JamSessionManager.broadcastQueue(_queue.value, idx, 0)
+            com.pulse.music.ui.jam.JamSessionManager.broadcastPlayPause(true, 0)
         }
     }
 
@@ -862,7 +863,7 @@ class MusicPlayerManager @Inject constructor(
     private var playSongJob: kotlinx.coroutines.Job? = null
 
     @OptIn(UnstableApi::class)
-    fun playSong(song: Song, startPositionMs: Long = 0L, playWhenReady: Boolean = true) {
+    fun playSong(song: Song, startPositionMs: Long = 0L, playWhenReady: Boolean = true, fromJam: Boolean = false) {
         abortCrossfade()
         saveRecentPlay(song)
         playSongJob?.cancel()
@@ -914,7 +915,8 @@ class MusicPlayerManager @Inject constructor(
                 player.prepare()
                 if (playWhenReady) player.play()
                 preBufferAlternatePlayer()
-                com.pulse.music.ui.jam.JamSessionManager.broadcastQueue(_queue.value, newIdx, startPositionMs)
+                // Sending a received song back would replace everyone's queue with ours.
+                if (!fromJam) com.pulse.music.ui.jam.JamSessionManager.broadcastQueue(_queue.value, newIdx, startPositionMs)
             }
         }
     }

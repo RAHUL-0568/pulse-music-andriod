@@ -76,6 +76,30 @@ object JamSessionManager {
     private val _currentUserId = MutableStateFlow<String?>(null)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
 
+    /** account id -> name, from the server (people are identified by id). */
+    val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun nameOf(userId: String): String = names[userId] ?: userId
+
+    /** Nothing from an earlier Jam may carry over: an unchanged value is not delivered again. */
+    private fun resetSession() {
+        _queue.value = emptyList()
+        _joinRequests.value = emptyList()
+        _isPendingApproval.value = false
+        _incomingSync.value = null
+        _incomingSong.value = null
+        _incomingSongWithSync.value = null
+        _incomingShuffle.value = null
+        _incomingRepeat.value = null
+        _incomingQueueSync.value = null
+        _incomingQueueAppend.value = null
+    }
+
+    private fun toast(message: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            applicationContext?.let { android.widget.Toast.makeText(it, message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+
     val isHost: Boolean
         get() {
             val currentUserId = _currentUserId.value ?: return false
@@ -94,6 +118,7 @@ object JamSessionManager {
         _currentRoomId.value = roomId
         _currentUserId.value = userId
         _chatMessages.value = emptyList()
+        resetSession()
 
         val baseUrl = com.pulse.music.BuildConfig.API_BASE_URL
         val wsBaseUrl = if (baseUrl.contains("vercel.app")) {
@@ -188,6 +213,15 @@ object JamSessionManager {
                         // Removed drift correction because server and client clocks are not synchronized
                         // and network latency is much smaller than clock skew.
                         
+                        val queueArray = session.optJSONArray("queue")
+                        if (queueArray != null) {
+                            val list = mutableListOf<JSONObject>()
+                            for (i in 0 until queueArray.length()) {
+                                list.add(queueArray.getJSONObject(i))
+                            }
+                            _queue.value = list
+                        }
+
                         val currentSongJson = session.optJSONObject("current_song")
                         if (currentSongJson != null) {
                             val song = com.pulse.music.domain.Song(
@@ -203,15 +237,6 @@ object JamSessionManager {
                             _incomingSync.value = Triple(isPlaying, position, ++_syncCounter)
                         }
                         // else: a brand-new empty room says "paused"; that must not stop what you are playing.
-
-                        val queueArray = session.optJSONArray("queue")
-                        if (queueArray != null) {
-                            val list = mutableListOf<JSONObject>()
-                            for (i in 0 until queueArray.length()) {
-                                list.add(queueArray.getJSONObject(i))
-                            }
-                            _queue.value = list
-                        }
                         
                         val partsObj = session.optJSONObject("participants")
                         if (partsObj != null) {
@@ -221,6 +246,7 @@ object JamSessionManager {
                                 val key = keys.next()
                                 list.add(partsObj.getJSONObject(key))
                             }
+                            rememberNames(list)
                             _participants.value = list
                         }
                     }
@@ -233,7 +259,7 @@ object JamSessionManager {
                         val sender = msg.optString("sender")
                         val textStr = msg.optString("text")
                         if (sender != _currentUserId.value) {
-                            showNotification("Jam Message from $sender", textStr)
+                            showNotification("Jam Message from ${msg.optString("name", sender)}", textStr)
                         }
                     }
                     "user_joined", "user_left" -> {
@@ -245,6 +271,7 @@ object JamSessionManager {
                                 val key = keys.next()
                                 list.add(partsObj.getJSONObject(key))
                             }
+                            rememberNames(list)
                             _participants.value = list
                         }
                     }
@@ -253,12 +280,19 @@ object JamSessionManager {
                     }
                     "join_request" -> {
                         val userId = json.getString("user_id")
+                        json.optString("name").takeIf { it.isNotEmpty() }?.let { names[userId] = it }
                         if (!_joinRequests.value.contains(userId)) {
                             _joinRequests.value = _joinRequests.value + userId
-                            showNotification("Jam Join Request", "$userId wants to join your Jam session")
+                            toast("${nameOf(userId)} wants to join your Jam")
+                            showNotification("Jam Join Request", "${nameOf(userId)} wants to join your Jam session")
                         }
                     }
-                    "join_rejected", "removed" -> {
+                    "join_rejected" -> {
+                        toast("The host did not let you in")
+                        disconnect()
+                    }
+                    "removed" -> {
+                        toast("You were removed from this Jam")
                         disconnect()
                     }
                 }
@@ -273,6 +307,8 @@ object JamSessionManager {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
                 pingJob?.cancel()
+                if (this@JamSessionManager.webSocket !== webSocket) return // we closed it ourselves
+                if (response?.code != 403) toast("Jam connection lost. Open the Jam to join again.")
                 _isConnected.value = false
                 _currentRoomId.value = null
                 
@@ -296,6 +332,14 @@ object JamSessionManager {
         _currentRoomId.value = null
         _participants.value = emptyList()
         _chatMessages.value = emptyList()
+        resetSession()
+    }
+
+    private fun rememberNames(list: List<JSONObject>) {
+        for (p in list) {
+            val name = p.optString("name")
+            if (name.isNotEmpty()) names[p.optString("user_id")] = name
+        }
     }
 
     private fun showNotification(title: String, message: String) {

@@ -494,6 +494,37 @@ fun JamScreen(
                         }
                     }
 
+                    // Someone is waiting: the host must see it without opening People.
+                    val waiting = joinRequests.firstOrNull()
+                    val amHost = participants.any { it.optString("user_id") == currentUserId && it.optString("role") == "HOST" }
+                    if (waiting != null && amHost && selectedTabIndex != 2) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(JamCard)
+                                .border(1.dp, JamRed, RoundedCornerShape(18.dp))
+                                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${com.pulse.music.ui.jam.JamSessionManager.nameOf(waiting)} wants to join",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(onClick = { viewModel.approveJoin(waiting) }) {
+                                Icon(Icons.Default.Check, contentDescription = "Approve", tint = Color(0xFF2ECC71))
+                            }
+                            IconButton(onClick = { viewModel.rejectJoin(waiting) }) {
+                                Icon(Icons.Default.Close, contentDescription = "Reject", tint = JamRed)
+                            }
+                        }
+                    }
+
                     // Content
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when (selectedTabIndex) {
@@ -639,7 +670,7 @@ fun JamChatTab(viewModel: JamViewModel) {
                     ) {
                         if (!mine) {
                             Text(
-                                sender,
+                                msg.optString("name", sender),
                                 fontSize = 12.sp,
                                 color = JamMuted,
                                 modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
@@ -732,10 +763,10 @@ fun JamParticipantsTab(viewModel: JamViewModel) {
                         .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    InitialAvatar(reqUserId)
+                    InitialAvatar(JamSessionManager.nameOf(reqUserId))
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        reqUserId,
+                        JamSessionManager.nameOf(reqUserId),
                         color = Color.White,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
@@ -767,12 +798,13 @@ fun JamParticipantsTab(viewModel: JamViewModel) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InitialAvatar(userId, size = 44, online = online)
+                val name = part.optString("name", userId)
+                InitialAvatar(name, size = 44, online = online)
                 Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (isMe) "$userId (you)" else userId,
+                            if (isMe) "$name (you)" else name,
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 16.sp,

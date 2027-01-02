@@ -118,8 +118,8 @@ class JamViewModel @Inject constructor(
             id = item.optString("id", ""),
             title = item.optString("title", "Unknown Title"),
             artist = item.optString("artist", "Unknown Artist"),
-            albumArt = item.optString("image", ""),
-            source = item.optString("streamUrl", "")
+            albumArt = item.optString("image", item.optString("albumArt", "")),
+            source = item.optString("streamUrl", item.optString("source", ""))
         )
         musicPlayerManager.playSong(song)
     }

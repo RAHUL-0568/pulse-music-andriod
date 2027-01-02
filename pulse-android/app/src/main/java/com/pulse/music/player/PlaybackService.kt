@@ -36,6 +36,17 @@ class PlaybackService : MediaSessionService() {
     private val player: androidx.media3.exoplayer.ExoPlayer
         get() = musicPlayerManager.player
 
+    private fun jamSongs(items: List<org.json.JSONObject>) = items.map { item ->
+        com.pulse.music.domain.Song(
+            id = item.optString("id", item.optString("song_id", "")),
+            title = item.optString("title", "Unknown Title"),
+            artist = item.optString("artist", "Unknown Artist"),
+            albumArt = item.optString("albumArt", item.optString("image", "")),
+            durationMs = item.optLong("durationMs", 0L),
+            source = item.optString("source", item.optString("streamUrl", ""))
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Observe Jam incoming sync events and apply to local player
@@ -77,7 +88,15 @@ class PlaybackService : MediaSessionService() {
                         if (Math.abs(player.currentPosition - positionMs) > 1000) {
                             ignoreNextSeek = true
                         }
-                        musicPlayerManager.playSong(song, positionMs, isPlaying)
+                        // Take the Jam's whole queue, so the next song is the Jam's next song.
+                        val songs = jamSongs(jamSessionManager.queue.value)
+                        val index = songs.indexOfFirst { it.id == song.id }
+                        if (index >= 0) {
+                            musicPlayerManager.setQueueSync(songs, index, positionMs)
+                            player.playWhenReady = isPlaying
+                        } else {
+                            musicPlayerManager.playSong(song, positionMs, isPlaying, fromJam = true)
+                        }
                     }
                 }
             }
@@ -86,7 +105,7 @@ class PlaybackService : MediaSessionService() {
             jamSessionManager.incomingSong.collect { song ->
                 song?.let { 
                     if (musicPlayerManager.currentSong.value?.id != it.id) {
-                        musicPlayerManager.playSong(it)
+                        musicPlayerManager.playSong(it, fromJam = true)
                     }
                 }
             }
@@ -99,17 +118,7 @@ class PlaybackService : MediaSessionService() {
                     val syncPos = syncData.third
                     
                     if (queueJson.isNotEmpty()) {
-                        val songs = queueJson.map { item ->
-                            com.pulse.music.domain.Song(
-                                id = item.optString("id", item.optString("song_id", "")),
-                                title = item.optString("title", "Unknown Title"),
-                                artist = item.optString("artist", "Unknown Artist"),
-                                albumArt = item.optString("albumArt", ""),
-                                durationMs = item.optLong("durationMs", 0L),
-                                source = item.optString("source", "")
-                            )
-                        }
-                        musicPlayerManager.setQueueSync(songs, syncIndex, syncPos)
+                        musicPlayerManager.setQueueSync(jamSongs(queueJson), syncIndex, syncPos)
                     }
                 }
             }
@@ -117,17 +126,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             jamSessionManager.incomingQueueAppend.collect { list ->
                 if (list != null && jamSessionManager.isConnected.value) {
-                    val songs = list.map { item ->
-                        com.pulse.music.domain.Song(
-                            id = item.optString("id", item.optString("song_id", "")),
-                            title = item.optString("title", "Unknown Title"),
-                            artist = item.optString("artist", "Unknown Artist"),
-                            albumArt = item.optString("albumArt", ""),
-                            durationMs = item.optLong("durationMs", 0L),
-                            source = item.optString("source", "")
-                        )
-                    }
-                    musicPlayerManager.appendQueueSync(songs)
+                    musicPlayerManager.appendQueueSync(jamSongs(list))
                 }
             }
         }
@@ -142,6 +141,7 @@ class PlaybackService : MediaSessionService() {
                         if (current != null) {
                             jamSessionManager.broadcastQueue(listOf(current), 0, musicPlayerManager.currentPosition.value)
                             jamSessionManager.broadcastPlaySong(current)
+                            jamSessionManager.broadcastPlayPause(player.playWhenReady, player.currentPosition)
                         }
                         jamSessionManager.broadcastShuffle(musicPlayerManager.shuffleEnabled.value)
                         jamSessionManager.broadcastRepeat(musicPlayerManager.repeatMode.value.name)
@@ -196,7 +196,12 @@ class PlaybackService : MediaSessionService() {
                 // - Only the HOST should broadcast the next song to keep everyone in sync.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     // Let both devices seamlessly auto-transition using their synced ExoPlayer queues.
-                    // Do not broadcast play_song here, as that causes the guest to re-buffer and lag.
+                    // Only the host says which song is now on, for people who join later; a guest
+                    // already on that song ignores it.
+                    if (jamSessionManager.isHost) {
+                        musicPlayerManager.queue.value.getOrNull(player.currentMediaItemIndex)
+                            ?.let { jamSessionManager.broadcastPlaySong(it) }
+                    }
                     return
                 }
                 
